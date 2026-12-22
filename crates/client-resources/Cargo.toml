@@ -1,0 +1,18 @@
+[package]
+name = "vice-net-client-resources"
+version.workspace = true
+edition.workspace = true
+description = "6M client-side resource runtime: fxmanifest, sandboxed Lua 5.4 client scripts, threads (CreateThread/Wait), events, exports and statebag reads"
+
+[lib]
+name = "vice_client_resources"
+
+[dependencies]
+vice-net-proto = { workspace = true }
+vice-net-resources = { workspace = true }
+mlua = { version = "0.10", features = ["lua54", "vendored"] }
+
+[dev-dependencies]
+vice-net-client = { workspace = true }
+vice-net-server = { workspace = true }
+tokio = { workspace = true }

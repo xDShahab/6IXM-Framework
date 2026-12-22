@@ -1,0 +1,25 @@
+[Unit]
+Description=6M game server
+Documentation=https://github.com/vicenet
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vicenet
+Group=vicenet
+WorkingDirectory=/opt/vicenet
+ExecStart=/opt/vicenet/vice-server --bind 0.0.0.0:7777 --max-players 64 --resources /opt/vicenet/resources --protect-state job,cash,bank,inventory
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=4096
+
+# Hardening: the server only needs to read resources and write resource data.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/vicenet/resources
+
+[Install]
+WantedBy=multi-user.target

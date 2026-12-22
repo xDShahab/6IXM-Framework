@@ -1,0 +1,21 @@
+[package]
+name = "vice-net-bot"
+version.workspace = true
+edition.workspace = true
+description = "Headless 6M test clients and scenario helpers"
+
+[lib]
+name = "vice_bot"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vicebot"
+path = "src/main.rs"
+
+[dependencies]
+vice-net-proto = { workspace = true }
+vice-net-client = { workspace = true }
+
+[dev-dependencies]
+vice-net-server = { workspace = true }
+tokio = { workspace = true }

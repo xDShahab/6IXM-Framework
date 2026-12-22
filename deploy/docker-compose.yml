@@ -1,0 +1,33 @@
+# docker compose -f deploy/docker-compose.yml up -d --build
+# Console (start/stop/restart <resource>): docker attach <container>
+#
+# Put your resource folders (fxmanifest.lua + Lua scripts) in deploy/resources/;
+# the example resources are copied there by:
+#   mkdir -p deploy/resources && cp -r examples/resources/* deploy/resources/
+
+services:
+  vicenet:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: vicenet-server:latest
+    restart: unless-stopped
+    ports:
+      - "7777:7777/udp"
+    command:
+      - --bind
+      - 0.0.0.0:7777
+      - --max-players
+      - "64"
+      - --tick-hz
+      - "20"
+      - --cull-radius
+      - "150"
+      - --resources
+      - /opt/vicenet/resources
+      - --protect-state
+      - job,cash,bank,inventory
+    volumes:
+      - ./resources:/opt/vicenet/resources
+    stdin_open: true
+    tty: true

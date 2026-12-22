@@ -1,0 +1,8 @@
+# build outputs
+/target
+/node_modules
+/dist
+.DS_Store
+
+# runtime data written by the rp example resource
+examples/resources/rp/data/

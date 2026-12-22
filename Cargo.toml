@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["crates/proto", "crates/client-core", "crates/server", "crates/bot", "crates/resources", "crates/client-resources"]
+# The launcher, site and game plugin live in sibling folders with their own builds.
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+vice-net-proto = { path = "crates/proto" }
+vice-net-client = { path = "crates/client-core" }
+vice-net-server = { path = "crates/server" }
+vice-net-resources = { path = "crates/resources" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"

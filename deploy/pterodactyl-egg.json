@@ -1,0 +1,72 @@
+{
+    "_comment": "6M server egg for Pterodactyl 1.x (PTDL_v2). Import via Admin > Nests > Import Egg. The install script downloads a vice-server release archive and unpacks it to the server root; adjust EGG_DOWNLOAD_URL to your release.",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-12-22T00:00:00+00:00",
+    "name": "6M Server",
+    "author": "vicenet@example.com",
+    "description": "Authoritative 6M roleplay server with Lua 5.4 resources (fxmanifest.lua).",
+    "features": null,
+    "docker_images": {
+        "Debian 12": "ghcr.io\/parkervcp\/yolks:debian"
+    },
+    "file_denylist": [],
+    "startup": ".\/vice-server --bind 0.0.0.0:{{SERVER_PORT}} --max-players {{MAX_PLAYERS}} --tick-hz {{TICK_HZ}} --cull-radius {{CULL_RADIUS}} --resources \/home\/container\/resources --protect-state {{PROTECT_STATE}}",
+    "config": {
+        "files": "{}",
+        "startup": "{\r\n    \"done\": \"vice-server: listening on\"\r\n}",
+        "logs": "{}",
+        "stop": "SIGINT"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!\/bin\/bash\n# Replace EGG_DOWNLOAD_URL with the release archive of vice-server for linux-x86_64.\nset -e\nmkdir -p \/mnt\/server\/resources\ncd \/mnt\/server\nif [ -z \"${EGG_DOWNLOAD_URL}\" ]; then\n    echo \"No EGG_DOWNLOAD_URL configured; upload the vice-server binary manually.\"\n    exit 0\nfi\ncurl -fsSL \"${EGG_DOWNLOAD_URL}\" -o \/tmp\/vice-server.tar.gz\ntar -xzf \/tmp\/vice-server.tar.gz -C \/mnt\/server\nchmod +x \/mnt\/server\/vice-server\nif [ ! -d \/mnt\/server\/resources\/rp ]; then\n    mkdir -p \/mnt\/server\/resources\n    cp -r \/mnt\/server\/examples\/resources\/* \/mnt\/server\/resources\/ 2>\/dev\/null || true\nfi\necho \"6M server installed\"",
+            "container": "debian:bookworm-slim",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Max players",
+            "description": "Player cap (1-64)",
+            "env_variable": "MAX_PLAYERS",
+            "default_value": "64",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:1,64",
+            "field_type": "text"
+        },
+        {
+            "name": "Tick rate (Hz)",
+            "description": "Snapshots per second (5-60)",
+            "env_variable": "TICK_HZ",
+            "default_value": "20",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:5,60",
+            "field_type": "text"
+        },
+        {
+            "name": "Cull radius (m)",
+            "description": "Distance in metres within which remote players are sent to a client",
+            "env_variable": "CULL_RADIUS",
+            "default_value": "150",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|numeric|between:1,5000",
+            "field_type": "text"
+        },
+        {
+            "name": "Protected state keys",
+            "description": "Comma-separated statebag keys clients may not write (suffix * = prefix match)",
+            "env_variable": "PROTECT_STATE",
+            "default_value": "job,cash,bank,inventory",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:512",
+            "field_type": "text"
+        }
+    ]
+}

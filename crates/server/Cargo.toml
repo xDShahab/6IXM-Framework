@@ -1,0 +1,17 @@
+[package]
+name = "vice-net-server"
+version.workspace = true
+edition.workspace = true
+description = "Authoritative 6M UDP server: sessions, shared clock, 20 Hz snapshots with range culling"
+
+[lib]
+name = "vice_server"
+
+[[bin]]
+name = "vice-server"
+path = "src/main.rs"
+
+[dependencies]
+vice-net-proto = { workspace = true }
+vice-net-resources = { workspace = true }
+tokio = { workspace = true }

@@ -1,0 +1,8 @@
+[package]
+name = "vice-net-proto"
+version.workspace = true
+edition.workspace = true
+description = "Wire protocol, shared clock and pose interpolation math for 6M (no_std, no dependencies)"
+
+[lib]
+name = "vice_proto"

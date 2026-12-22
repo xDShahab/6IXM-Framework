@@ -1,0 +1,17 @@
+[package]
+name = "vice-net-resources"
+version.workspace = true
+edition.workspace = true
+description = "6M resource runtime: fxmanifest manifests, sandboxed Lua 5.4 scripts, events, exports and statebags"
+
+[lib]
+name = "vice_resources"
+
+[dependencies]
+vice-net-proto = { workspace = true }
+mlua = { version = "0.10", features = ["lua54", "vendored"] }
+
+[dev-dependencies]
+vice-net-client = { workspace = true }
+vice-net-server = { workspace = true }
+tokio = { workspace = true }

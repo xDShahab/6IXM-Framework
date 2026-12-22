@@ -1,0 +1,11 @@
+[package]
+name = "vice-net-client"
+version.workspace = true
+edition.workspace = true
+description = "Std-only 6M client core: handshake, shared clock, snapshot buffer and pose interpolation"
+
+[lib]
+name = "vice_net"
+
+[dependencies]
+vice-net-proto = { workspace = true }
