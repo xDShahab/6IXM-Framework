@@ -1147,3 +1147,34 @@ AddEventHandler('onClientResourceStop', function(n) print('beta client stop', n)
 
     handle.shutdown().await;
 }
+
+#[test]
+fn javascript_client_timers_and_events() {
+    let dir = TempDir::new("js-client");
+    dir.write("resources/js/fxmanifest.lua", "fx_version 'cerulean'\nclient_script 'main.js'\n");
+    dir.write("resources/js/main.js", "onNet('js:reply', text => console.log(text)); setTimeout(() => emitNet('js:request', 'hello'), 10);");
+    let runtime = ClientRuntime::new(dir.resources());
+    runtime.start_resource("js").unwrap();
+    runtime.tick(10);
+    let mut collected = Collected::new();
+    collected.drain(&runtime);
+    assert!(collected.server_events.iter().any(|(name, payload)| name == "js:request" && codec::decode_args_value(payload).unwrap() == vec![s("hello")]));
+    runtime.server_event("js:reply", &args_payload(&[s("hello!")]));
+    collected.drain(&runtime);
+    assert!(collected.has_log("hello!"));
+}
+
+#[test]
+fn browser_ui_messages_and_resource_scoped_callbacks() {
+    let dir = TempDir::new("nui");
+    dir.write("resources/ui/fxmanifest.lua", "fx_version 'cerulean'\nclient_script 'main.lua'\nui_page 'index.html'\nfiles {'index.html'}\n");
+    dir.write("resources/ui/index.html", "<h1>Test</h1>");
+    dir.write("resources/ui/main.lua", "RegisterNUICallback('save', function(data, cb) SendNUIMessage({name=data.name}) cb({ok=true}) end)");
+    let runtime = ClientRuntime::new(dir.resources());
+    runtime.start_resource("ui").unwrap();
+    let result = runtime.nui_callback("ui", "save", serde_json::json!({"name":"Player"})).unwrap();
+    assert_eq!(result, serde_json::json!({"ok":true}));
+    assert_eq!(runtime.drain_nui_messages(), vec![("ui".to_string(), serde_json::json!({"name":"Player"}))]);
+    runtime.stop_resource("ui");
+    assert!(runtime.nui_callback("ui", "save", serde_json::json!({})).is_err());
+}

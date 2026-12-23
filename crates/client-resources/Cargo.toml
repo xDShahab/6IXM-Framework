@@ -10,7 +10,10 @@ name = "vice_client_resources"
 [dependencies]
 vice-net-proto = { workspace = true }
 vice-net-resources = { workspace = true }
-mlua = { version = "0.10", features = ["lua54", "vendored"] }
+mlua = { version = "0.10", features = ["lua54", "vendored", "serialize"] }
+
+serde_json = "1"
+getrandom = "0.2"
 
 [dev-dependencies]
 vice-net-client = { workspace = true }

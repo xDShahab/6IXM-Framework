@@ -1,0 +1,5 @@
+fx_version 'cerulean'
+game 'gta6'
+description '6IXM JavaScript client/server event example'
+server_script 'server.js'
+client_script 'client.js'

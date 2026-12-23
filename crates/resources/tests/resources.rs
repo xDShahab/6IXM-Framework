@@ -1063,3 +1063,26 @@ end)
     assert_eq!(state_of(&out, 3, "cash"), Some(Value::Int(300)));
     assert_eq!(state_of(&out, 3, "bank"), Some(Value::Int(3490)));
 }
+
+#[test]
+fn javascript_network_event_can_reply_to_lua_client() {
+    let dir = TempDir::new("js-event");
+    dir.write("resources/js/fxmanifest.lua", "fx_version 'cerulean'\nserver_script 'main.js'\n");
+    dir.write("resources/js/main.js", "onNet('js:request', text => emitNet('js:reply', Number(source), text + '!'));\n");
+    let runtime = Runtime::new(dir.resources());
+    runtime.start_resource("js").unwrap();
+    runtime.player_joined(7, "test");
+    runtime.drain_outbox();
+    runtime.client_event(7, "js:request", args_to_payload(&[s("hello")]));
+    let output = runtime.drain_outbox();
+    assert!(output.iter().any(|item| matches!(item, Outbound::ClientEvent { target: EventTarget::Player(7), name, payload } if name == "js:reply" && codec::decode_args_value(payload).unwrap() == vec![s("hello!")])));
+}
+
+#[test]
+fn resource_dependency_cycle_returns_error() {
+    let dir = TempDir::new("cycle");
+    dir.write("resources/a/fxmanifest.lua", "fx_version 'cerulean'\ndependency 'b'\n");
+    dir.write("resources/b/fxmanifest.lua", "fx_version 'cerulean'\ndependency 'a'\n");
+    let runtime = Runtime::new(dir.resources());
+    assert!(runtime.start_resource("a").unwrap_err().contains("cyclic"));
+}

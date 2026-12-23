@@ -50,6 +50,13 @@ struct Builder {
 }
 
 impl Manifest {
+    /// Public resource assets with wildcards expanded and sorted.
+    pub fn resolve_files(&self, dir: &Path) -> Result<Vec<PathBuf>, String> {
+        let mut files = Vec::new();
+        for raw in &self.files { files.extend(expand_scripts(dir, raw)?); }
+        Ok(files)
+    }
+
     /// Script paths for one side, with wildcards expanded and sorted.
     pub fn resolve_scripts(&self, dir: &Path, set: ScriptSet) -> Result<Vec<PathBuf>, String> {
         let list = match set {

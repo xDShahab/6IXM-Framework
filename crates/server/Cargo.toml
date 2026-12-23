@@ -15,3 +15,6 @@ path = "src/main.rs"
 vice-net-proto = { workspace = true }
 vice-net-resources = { workspace = true }
 tokio = { workspace = true }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
+serde_json = "1"

@@ -57,6 +57,10 @@ impl ResourceHost {
     /// Starts the resource thread and waits until all resources in `resources_dir`
     /// are loaded, so the server can accept players right away.
     pub fn spawn(resources_dir: impl Into<PathBuf>) -> Self {
+        Self::spawn_selected(resources_dir, None)
+    }
+
+    pub fn spawn_selected(resources_dir: impl Into<PathBuf>, names: Option<Vec<String>>) -> Self {
         let dir = resources_dir.into();
         let (tx, rx) = mpsc::channel::<Command>();
         let outbox = Arc::new(Mutex::new(Vec::new()));
@@ -67,7 +71,15 @@ impl ResourceHost {
             .spawn(move || {
                 let rt = Runtime::new(dir);
                 rt.set_quiet(true);
-                rt.load_all();
+                if let Some(names) = names {
+                    for name in names {
+                        if let Err(e) = rt.start_resource(&name) {
+                            rt.log(format!("[{name}] start failed: {e}"));
+                        }
+                    }
+                } else {
+                    rt.load_all();
+                }
                 {
                     let mut g = shared.lock().unwrap();
                     g.extend(rt.drain_outbox());

@@ -200,6 +200,13 @@ impl Runtime {
     }
 
     pub fn start_resource(&self, name: &str) -> Result<(), String> {
+        self.start_with_dependencies(name, &[])
+    }
+
+    fn start_with_dependencies(&self, name: &str, ancestors: &[String]) -> Result<(), String> {
+        if ancestors.iter().any(|ancestor| ancestor == name) {
+            return Err(format!("cyclic resource dependency involving '{name}'"));
+        }
         if !valid_resource_name(name) {
             return Err(format!("invalid resource name '{name}'"));
         }
@@ -220,18 +227,13 @@ impl Runtime {
                 return Err(e);
             }
         };
+        let mut chain = ancestors.to_vec();
+        chain.push(name.to_string());
         for dep in &manifest.dependencies {
-            if dep == name {
-                continue;
-            }
-            let (live, dep_dir) = {
-                let c = self.core.borrow();
-                (c.resources.contains_key(dep), c.resources_dir.join(dep))
-            };
-            if !live && dep_dir.is_dir() {
-                if let Err(e) = self.start_resource(dep) {
-                    self.log(format!("[{name}] dependency '{dep}' failed to start: {e}"));
-                }
+            if let Err(e) = self.start_with_dependencies(dep, &chain) {
+                let msg = format!("dependency '{dep}' failed: {e}");
+                self.record_failure(name, msg.clone());
+                return Err(msg);
             }
         }
         let core = Rc::clone(&self.core);
@@ -258,8 +260,15 @@ impl Runtime {
         let result = (|| -> Result<(), String> {
             let mut files = manifest.resolve_scripts(&dir, ScriptSet::Shared)?;
             files.extend(manifest.resolve_scripts(&dir, ScriptSet::Server)?);
+            let mut javascript = None;
             for f in files {
-                run_script(&lua, &dir, &f)?;
+                if f.extension().and_then(|e| e.to_str()) == Some("js") {
+                    if javascript.is_none() { javascript = Some(crate::javascript::JavaScriptRuntime::new(true)?); }
+                    let code = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+                    javascript.as_ref().unwrap().run(&lua, &code)?;
+                } else {
+                    run_script(&lua, &dir, &f)?;
+                }
             }
             Ok(())
         })();

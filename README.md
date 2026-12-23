@@ -186,3 +186,21 @@ $env:VICERP_RESOURCES = "C:\path\to\resources"   # اختیاری: پوشه ری
 - احراز هویت بازیکن (حساب/توکن، احراز در لانچر، ban list).
 - اجرای واقعی Docker/systemd/Pterodactyl روی یک سرور لینوکسی و انتشار سایت React (`../site`) روی میزبان واقعی.
 - targeting گروه‌بندی در `TriggerClientEvent` و مجوزهای ریزتر برای statebag.
+
+## 6IXM developer workflow (experimental)
+
+Start the local example with `cargo run -p vice-net-server -- +exec examples/server.cfg`.
+The config accepts `endpoint_add_udp`, `sv_maxclients`, `sv_tickrate`, `sv_cullradius`, `resources_dir`, and `ensure`.
+Relative resource paths resolve next to the config file. Without a config startup list, all resources are discovered as before.
+
+A resource may declare `shared_script`, `server_script`, or `client_script` with `.lua` or `.js` files. The JavaScript runtime currently supports `on`, `onNet`, `emit`, `emitNet`, `setTimeout`, `clearTimeout`, and `console.log`. Server `emitNet` takes a player ID (or `-1`) immediately after the event name. It uses the same network event validation and lifecycle machinery as Lua. It does not provide Node.js APIs or the full FiveM native surface.
+
+For browser resources declare `ui_page` and list each public asset under `files`. Client scripts can call `SendNUIMessage` and `RegisterNUICallback`. The plugin starts a loopback HTTP transport and logs the resource URL; open it in a local browser. The current transport does not render an embedded in-game overlay. The example `examples/resources/identity_ui` demonstrates request and response with HTML, CSS, JS and Lua.
+
+The `6MSTAT01` UDP query uses a fixed 32-byte request/response with an eight-byte nonce. It returns the current server player count and capacity for the web directory. The directory service only polls administrator-configured addresses.
+
+For local browser UI development without a game process, run `cargo run -p vice-net-client-resources --bin nui-preview -- examples/resources` and open one of the printed URLs.
+
+### Client resource downloads
+
+The example config enables `client_downloads 1` and serves a client-only ZIP on TCP port 7777, the same number as the UDP game port. The manifest and its SHA-256 are exported at `/resources/manifest.json`; the archive at `/resources/client.zip`. Server scripts are excluded unless explicitly declared as public/shared assets. Only use the opt-in download setting for servers you trust. The download protocol is currently plain HTTP with integrity checking; server identity and signed manifests remain future work. A server administrator should open both TCP and UDP when enabling remote resource downloads and restart the server to regenerate the archive after resource changes.

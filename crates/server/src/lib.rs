@@ -15,6 +15,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use vice_proto as proto;
+pub mod assets;
 use proto::{Message, Pose, SnapshotEntry};
 use vice_resources::{Command as ResourceCommand, EventTarget, Outbound, ResourceHost, ResourceSender, StateTarget};
 
@@ -33,6 +34,9 @@ pub struct ServerConfig {
     pub quiet: bool,
     /// Folder of resources started with the server (phase 2 scripts).
     pub resources_dir: Option<PathBuf>,
+    /// Explicit startup resource list; None loads all discovered resources.
+    pub startup_resources: Option<Vec<String>>,
+    pub client_downloads: bool,
     /// Client statebag keys they may not write; `foo*` matches prefixes.
     /// Keys starting with `_` are always protected.
     pub protected_state_keys: Vec<String>,
@@ -48,6 +52,8 @@ impl Default for ServerConfig {
             client_timeout_ms: 5000,
             quiet: false,
             resources_dir: None,
+            startup_resources: None,
+            client_downloads: false,
             protected_state_keys: Vec::new(),
         }
     }
@@ -58,6 +64,7 @@ pub struct ServerHandle {
     shutdown: Option<oneshot::Sender<()>>,
     join: JoinHandle<()>,
     resources: Option<ResourceSender>,
+    _assets: Option<assets::ClientAssetHost>,
 }
 
 impl ServerHandle {
@@ -88,10 +95,18 @@ impl ServerHandle {
 /// Binds and starts serving in a background task. The handle exposes the real
 /// bound address (useful with port 0 in tests).
 pub async fn spawn(mut config: ServerConfig) -> io::Result<ServerHandle> {
+    if config.max_players == 0 || config.max_players > u16::MAX as usize - 1 || config.tick_hz == 0 || !config.cull_radius_m.is_finite() || config.cull_radius_m <= 0.0 {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid server capacity, tick rate or culling radius"));
+    }
     let socket = UdpSocket::bind(config.bind).await?;
     config.bind = socket.local_addr()?;
     let addr = config.bind;
-    let resources = config.resources_dir.as_ref().map(ResourceHost::spawn);
+    let client_assets = if config.client_downloads {
+        let dir = config.resources_dir.as_ref().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "client downloads require a resources directory"))?;
+        let archive = assets::build_client_pack(dir, config.startup_resources.as_deref()).map_err(io::Error::other)?;
+        Some(assets::ClientAssetHost::bind(addr, archive)?)
+    } else { None };
+    let resources = config.resources_dir.as_ref().map(|dir| ResourceHost::spawn_selected(dir, config.startup_resources.clone()));
     let sender = resources.as_ref().map(ResourceHost::sender);
     let (tx, rx) = oneshot::channel();
     let join = tokio::spawn(async move {
@@ -99,7 +114,7 @@ pub async fn spawn(mut config: ServerConfig) -> io::Result<ServerHandle> {
             eprintln!("vice-server: fatal: {e}");
         }
     });
-    Ok(ServerHandle { addr, shutdown: Some(tx), join, resources: sender })
+    Ok(ServerHandle { addr, shutdown: Some(tx), join, resources: sender, _assets: client_assets })
 }
 
 fn state_key_protected(patterns: &[String], key: &str) -> bool {
@@ -228,6 +243,15 @@ impl Server {
     }
 
     async fn on_datagram(&mut self, socket: &UdpSocket, data: &[u8], from: SocketAddr, out: &mut [u8]) {
+        // Fixed-size status request: reply is the same size, with a matching nonce.
+        if data.len() == 32 && &data[..8] == b"6MSTAT01" {
+            let mut response = [0u8; 32];
+            response[..16].copy_from_slice(&data[..16]);
+            response[16..20].copy_from_slice(&(self.players.len() as u32).to_le_bytes());
+            response[20..24].copy_from_slice(&(self.cfg.max_players as u32).to_le_bytes());
+            let _ = socket.send_to(&response, from).await;
+            return;
+        }
         let msg = match proto::decode(data) {
             Ok(m) => m,
             Err(_) => return,

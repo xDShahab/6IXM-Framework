@@ -13,10 +13,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use mlua::{Function, Lua, LuaOptions, RegistryKey, StdLib, Table, Thread, ThreadStatus, Value as LuaValue, Variadic};
+use mlua::{Function, Lua, LuaSerdeExt, LuaOptions, RegistryKey, StdLib, Table, Thread, ThreadStatus, Value as LuaValue, Variadic};
 
 use vice_proto as proto;
 pub use vice_resources::codec;
+pub mod nui;
 use vice_resources::codec::Value;
 use vice_resources::core::valid_resource_name;
 use vice_resources::manifest::{self, Manifest, ScriptSet};
@@ -82,6 +83,8 @@ struct Core {
     timers: Vec<Timer>,
     next_timer_id: u64,
     threads: Vec<ThreadRef>,
+    nui_callbacks: HashMap<(String, String), usize>,
+    nui_messages: Vec<(String, serde_json::Value)>,
     /// Raw codec-encoded values synced from NetClient.
     global_state: BTreeMap<String, Vec<u8>>,
     player_state: BTreeMap<u16, BTreeMap<String, Vec<u8>>>,
@@ -123,6 +126,8 @@ impl ClientRuntime {
                 timers: Vec::new(),
                 next_timer_id: 1,
                 threads: Vec::new(),
+                nui_callbacks: HashMap::new(),
+                nui_messages: Vec::new(),
                 global_state: BTreeMap::new(),
                 player_state: BTreeMap::new(),
                 local_state: BTreeMap::new(),
@@ -168,6 +173,13 @@ impl ClientRuntime {
     }
 
     pub fn start_resource(&self, name: &str) -> Result<(), String> {
+        self.start_with_dependencies(name, &[])
+    }
+
+    fn start_with_dependencies(&self, name: &str, ancestors: &[String]) -> Result<(), String> {
+        if ancestors.iter().any(|ancestor| ancestor == name) {
+            return Err(format!("cyclic resource dependency involving '{name}'"));
+        }
         if !valid_resource_name(name) {
             return Err(format!("invalid resource name '{name}'"));
         }
@@ -188,18 +200,13 @@ impl ClientRuntime {
                 return Err(e);
             }
         };
+        let mut chain = ancestors.to_vec();
+        chain.push(name.to_string());
         for dep in &manifest.dependencies {
-            if dep == name {
-                continue;
-            }
-            let (live, dep_dir) = {
-                let c = self.core.borrow();
-                (c.resources.contains_key(dep), c.resources_dir.join(dep))
-            };
-            if !live && dep_dir.is_dir() {
-                if let Err(e) = self.start_resource(dep) {
-                    self.log(format!("[{name}] dependency '{dep}' failed to start: {e}"));
-                }
+            if let Err(e) = self.start_with_dependencies(dep, &chain) {
+                let msg = format!("dependency '{dep}' failed: {e}");
+                self.record_failure(name, msg.clone());
+                return Err(msg);
             }
         }
         let core = Rc::clone(&self.core);
@@ -226,8 +233,15 @@ impl ClientRuntime {
         let result = (|| -> Result<(), String> {
             let mut files = manifest.resolve_scripts(&dir, ScriptSet::Shared)?;
             files.extend(manifest.resolve_scripts(&dir, ScriptSet::Client)?);
+            let mut javascript = None;
             for f in files {
-                run_script(&lua, &dir, &f)?;
+                if f.extension().and_then(|e| e.to_str()) == Some("js") {
+                    if javascript.is_none() { javascript = Some(vice_resources::javascript::JavaScriptRuntime::new(false)?); }
+                    let code = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+                    javascript.as_ref().unwrap().run(&lua, &code)?;
+                } else {
+                    run_script(&lua, &dir, &f)?;
+                }
             }
             Ok(())
         })();
@@ -305,6 +319,33 @@ impl ClientRuntime {
 
     pub fn drain_outbox(&self) -> Vec<ClientOutbound> {
         std::mem::take(&mut self.core.borrow_mut().outbox)
+    }
+
+    /// Messages emitted by client resources for the browser UI transport.
+    pub fn drain_nui_messages(&self) -> Vec<(String, serde_json::Value)> {
+        std::mem::take(&mut self.core.borrow_mut().nui_messages)
+    }
+
+    /// Dispatch a browser callback to the named running resource. The callback
+    /// must return its response through the provided callback function.
+    pub fn nui_callback(&self, resource: &str, name: &str, data: serde_json::Value) -> Result<serde_json::Value, String> {
+        let (lua, function) = {
+            let core = self.core.borrow();
+            let index = core.nui_callbacks.get(&(resource.to_string(), name.to_string())).ok_or("unknown NUI callback")?;
+            let res = core.resources.get(resource).ok_or("resource is stopped")?;
+            let func = res.lua.registry_value::<Function>(&res.handlers[*index]).map_err(|e| e.to_string())?;
+            (Rc::clone(&res.lua), func)
+        };
+        let response = Rc::new(RefCell::new(None));
+        let output = Rc::clone(&response);
+        let cb = lua.create_function(move |lua, value: LuaValue| {
+            *output.borrow_mut() = Some(lua.from_value::<serde_json::Value>(value)?);
+            Ok(())
+        }).map_err(|e| e.to_string())?;
+        let value = lua.to_value(&data).map_err(|e| e.to_string())?;
+        function.call::<()>((value, cb)).map_err(|e| e.to_string())?;
+        let result = response.borrow_mut().take().ok_or("NUI callback did not provide a response".to_string());
+        result
     }
 
     pub fn set_local_player(&self, id: Option<u16>) {
@@ -591,6 +632,8 @@ fn purge_resource(core: &Rc<RefCell<Core>>, name: &str) {
     c.state_handlers.retain(|h| h.resource != name);
     c.timers.retain(|t| t.resource != name);
     c.threads.retain(|t| t.resource != name);
+    c.nui_callbacks.retain(|(resource, _), _| resource != name);
+    c.nui_messages.retain(|(resource, _)| resource != name);
 }
 
 fn invoke_lua_function(lua: &Lua, func: &Function, args_payload: &[u8]) -> Result<(), String> {
@@ -823,6 +866,30 @@ fn install_api(lua: &Lua, core: &Rc<RefCell<Core>>, resource: &str) -> mlua::Res
     let globals = lua.globals();
     let core_root = Rc::clone(core);
 
+    // Browser UI messages/callbacks are scoped to their resource.
+    {
+        let core = Rc::clone(&core_root);
+        let res = resource.to_string();
+        globals.set("SendNUIMessage", lua.create_function(move |lua, value: LuaValue| {
+            let data = lua.from_value::<serde_json::Value>(value)?;
+            let encoded = serde_json::to_vec(&data).map_err(mlua::Error::external)?;
+            if encoded.len() > 65536 { return Err(lua_err("NUI message too large")); }
+            let mut c = core.borrow_mut();
+            if c.nui_messages.len() >= 256 { return Err(lua_err("NUI message queue full")); }
+            c.nui_messages.push((res.clone(), data));
+            Ok(())
+        })?)?;
+        let core = Rc::clone(&core_root);
+        let res = resource.to_string();
+        globals.set("RegisterNUICallback", lua.create_function(move |lua, (name, callback): (String, Function)| {
+            if name.is_empty() || name.len() > 64 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                return Err(lua_err("invalid NUI callback name"));
+            }
+            let index = store_handler(lua, &core, &res, &callback)?;
+            core.borrow_mut().nui_callbacks.insert((res.clone(), name), index);
+            Ok(())
+        })?)?;
+    }
     // print -> log line prefixed with the resource name
     {
         let core = Rc::clone(&core_root);

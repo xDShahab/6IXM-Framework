@@ -9,6 +9,7 @@
 pub mod codec;
 pub mod core;
 pub mod host;
+pub mod javascript;
 pub mod manifest;
 
 pub use codec::Value;
